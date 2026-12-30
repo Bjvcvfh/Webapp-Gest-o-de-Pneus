@@ -1,5 +1,6 @@
-import sqlite3
 import hashlib
+from getpass import getpass
+
 from database import get_conn
 
 
@@ -20,24 +21,21 @@ CREATE TABLE IF NOT EXISTS usuarios (
 )
 """)
 
-usuarios = [
-    ("renan.ramos", "bjnubin8", "ADM"),
-    ("jairo.arcanjo", "123456", "UTILIZADOR"),
-    ("clayton.oliveira", "123456", "ANALISTA"),
-]
+# Cria o primeiro ADM. Os demais são cadastrados pela tela Cadastros > Usuários.
+usuario = input("Usuário ADM: ").strip().lower()
+senha = getpass("Senha: ").strip()
 
-for usuario, senha, perfil in usuarios:
-    cursor.execute("""
-        INSERT OR IGNORE INTO usuarios
-        (usuario, senha_hash, perfil, ativo)
-        VALUES (?, ?, ?, 1)
-    """, (
-        usuario,
-        gerar_hash(senha),
-        perfil
-    ))
+if not usuario or not senha:
+    raise SystemExit("Informe usuário e senha.")
+
+cursor.execute("""
+    INSERT OR IGNORE INTO usuarios
+    (usuario, senha_hash, perfil, ativo)
+    VALUES (?, ?, 'ADM', 1)
+""", (usuario, gerar_hash(senha)))
+criado = cursor.rowcount == 1
 
 conn.commit()
 conn.close()
 
-print("Usuários criados com sucesso.")
+print("Usuário criado." if criado else "Usuário já existe: nada foi alterado.")
