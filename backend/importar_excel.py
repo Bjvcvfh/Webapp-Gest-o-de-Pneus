@@ -4,7 +4,7 @@ from database import DB_PATH
 
 print("Banco usado:", DB_PATH)
 
-ARQUIVO_EXCEL = r"D:\WebApp Pneus\backend\importacao.xlsx"
+ARQUIVO_EXCEL = str(DB_PATH.parent / "importacao.xlsx")
 
 criar_banco()
 

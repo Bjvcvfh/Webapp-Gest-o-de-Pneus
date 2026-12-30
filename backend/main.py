@@ -1,12 +1,15 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 from datetime import datetime
 import pandas as pd
 from pathlib import Path
 import hashlib
+import csv
+import io
+import unicodedata
 
 from database import get_conn, criar_banco
 
@@ -35,6 +38,10 @@ class PneuCreate(BaseModel):
     modelo: str = ""
     valor_compra: float = 0
     observacao: str = ""
+
+
+class PneusLoteCreate(BaseModel):
+    pneus: list[PneuCreate]
 
 
 class VeiculoCreate(BaseModel):
@@ -216,6 +223,71 @@ def validar_km_historico_veiculo(cursor, veiculo_id, data_movimento, km_informad
                 )
             )
 
+CUSTO_ADICIONAL_MAX = 1500
+SALTO_KM_MAX = 100000
+
+
+def validar_salto_km(conn, veiculo, km_informado):
+    """Recusa KM muito acima do último KM da placa: quase sempre é dígito a mais ou KM de outra placa."""
+    km_atual = veiculo["km_atual"] or 0
+
+    # Cavalo ou truck sem KM cadastrado não tem com o que comparar.
+    # Carreta não tem hodômetro: KM alto nela é o do cavalo.
+    if not km_atual and not str(veiculo["tipo"] or "").upper().startswith("CARRETA"):
+        return
+
+    if km_informado - km_atual > SALTO_KM_MAX:
+        conn.close()
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"O KM informado ({km_informado}) está mais de 100 mil km acima do KM atual "
+                f"do veículo {veiculo['placa']} ({km_atual}). Confira a placa e os dígitos."
+            )
+        )
+
+
+def validar_data_entrada_pneu(conn, pneu, veiculo, data_entrada):
+    """O mesmo pneu não pode estar em dois veículos ao mesmo tempo, nem trocar de veículo no mesmo dia."""
+    ultima = conn.execute("""
+        SELECT substr(m.data_saida, 1, 10) AS dia, m.veiculo_id, v.placa
+        FROM movimentacoes m
+        JOIN veiculos v ON v.id = m.veiculo_id
+        WHERE m.pneu_id = ?
+        AND m.data_saida IS NOT NULL
+        ORDER BY dia DESC, m.veiculo_id = ?, m.id DESC
+        LIMIT 1
+    """, (pneu["id"], veiculo["id"])).fetchone()
+
+    if not ultima:
+        return
+
+    dia = data_entrada[:10]
+    mesmo_dia_outro_veiculo = dia == ultima["dia"] and ultima["veiculo_id"] != veiculo["id"]
+
+    if dia < ultima["dia"] or mesmo_dia_outro_veiculo:
+        conn.close()
+        br = lambda d: f"{d[8:]}/{d[5:7]}/{d[:4]}"
+        regra = "tem que ser depois desse dia" if ultima["veiculo_id"] != veiculo["id"] else "não pode ser antes desse dia"
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"O pneu {pneu['fogo']} saiu do veículo {ultima['placa']} em {br(ultima['dia'])}. "
+                f"A entrada no veículo {veiculo['placa']} {regra} (data informada: {br(dia)})."
+            )
+        )
+
+
+def validar_data_saida_pneu(conn, fogo, mov_aberta, data_saida):
+    if data_saida[:10] < mov_aberta["data_entrada"][:10]:
+        conn.close()
+        entrada = formatar_data_br(mov_aberta["data_entrada"])[:10]
+        raise HTTPException(
+            status_code=400,
+            detail=f"A data de saída do pneu {fogo} não pode ser antes da entrada dele no veículo ({entrada})."
+        )
+
+
 def formatar_data_br_sem_hora(data):
     if not data:
         return None
@@ -253,6 +325,95 @@ def obter_posicoes_permitidas():
         "ESTEPE1",
         "ESTEPE2",
     ]
+
+def normalizar_campo_csv(campo):
+    texto = unicodedata.normalize("NFD", str(campo or ""))
+    texto = "".join(c for c in texto if unicodedata.category(c) != "Mn")
+    return texto.lower().strip().replace(" ", "_").replace(".", "").replace("?", "")
+
+
+def obter_valor_csv(linha, nomes, padrao=""):
+    for nome in nomes:
+        if nome in linha and linha[nome] not in (None, ""):
+            return str(linha[nome]).strip()
+    return padrao
+
+
+def converter_valor_compra_csv(valor):
+    valor = str(valor or "").strip()
+    if not valor:
+        return 0
+
+    valor = valor.replace("R$", "").replace(" ", "")
+
+    if "," in valor and "." in valor:
+        valor = valor.replace(".", "").replace(",", ".")
+    else:
+        valor = valor.replace(",", ".")
+
+    try:
+        return float(valor)
+    except Exception:
+        return 0
+
+
+def inserir_pneus_lote(cursor, pneus):
+    cadastrados = []
+    nao_cadastrados = []
+    fogos_no_lote = set()
+
+    for indice, pneu in enumerate(pneus, start=1):
+        fogo = pneu.fogo.strip().upper()
+
+        if not fogo:
+            nao_cadastrados.append({
+                "linha": indice,
+                "fogo": "",
+                "motivo": "Numero de fogo nao informado."
+            })
+            continue
+
+        if fogo in fogos_no_lote:
+            nao_cadastrados.append({
+                "linha": indice,
+                "fogo": fogo,
+                "motivo": "Duplicado no proprio lote."
+            })
+            continue
+
+        fogos_no_lote.add(fogo)
+
+        pneu_existente = cursor.execute("""
+            SELECT id
+            FROM pneus
+            WHERE fogo = ?
+        """, (fogo,)).fetchone()
+
+        if pneu_existente:
+            nao_cadastrados.append({
+                "linha": indice,
+                "fogo": fogo,
+                "motivo": "Ja cadastrado."
+            })
+            continue
+
+        cursor.execute("""
+            INSERT INTO pneus
+            (fogo, medida, marca, modelo, valor_compra, observacao)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (
+            fogo,
+            pneu.medida.upper().strip(),
+            pneu.marca.upper().strip(),
+            pneu.modelo.upper().strip(),
+            pneu.valor_compra,
+            pneu.observacao
+        ))
+
+        cadastrados.append(fogo)
+
+    return cadastrados, nao_cadastrados
+
 
 # -------------------------
 # LOGIN
@@ -402,6 +563,141 @@ def cadastrar_pneu(pneu: PneuCreate):
     conn.close()
 
     return {"mensagem": "Pneu cadastrado com sucesso"}
+
+
+@app.post("/pneus-lote")
+def cadastrar_pneus_lote(dados: PneusLoteCreate):
+    if not dados.pneus:
+        raise HTTPException(
+            status_code=400,
+            detail="Informe pelo menos um pneu para cadastrar."
+        )
+
+    conn = get_conn()
+    cursor = conn.cursor()
+    cadastrados, nao_cadastrados = inserir_pneus_lote(cursor, dados.pneus)
+    conn.commit()
+    conn.close()
+
+    return {
+        "mensagem": "Cadastro em lote finalizado.",
+        "total_recebido": len(dados.pneus),
+        "total_cadastrado": len(cadastrados),
+        "total_nao_cadastrado": len(nao_cadastrados),
+        "cadastrados": cadastrados,
+        "nao_cadastrados": nao_cadastrados
+    }
+
+
+@app.get("/modelo-pneus-csv")
+def baixar_modelo_pneus_csv():
+    conteudo = "fogo;medida;marca;modelo;valor_compra;observacao\n"
+
+    return Response(
+        content=conteudo,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": "attachment; filename=modelo_importacao_pneus.csv"
+        }
+    )
+
+
+@app.post("/importar-pneus-csv")
+async def importar_pneus_csv(arquivo: UploadFile = File(...)):
+    nome_arquivo = arquivo.filename or ""
+
+    if not nome_arquivo.lower().endswith(".csv"):
+        raise HTTPException(
+            status_code=400,
+            detail="Selecione um arquivo .csv."
+        )
+
+    conteudo = await arquivo.read()
+
+    try:
+        texto = conteudo.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        texto = conteudo.decode("latin-1")
+
+    linhas_texto = [linha for linha in texto.splitlines() if linha.strip()]
+
+    if not linhas_texto:
+        raise HTTPException(
+            status_code=400,
+            detail="O arquivo CSV esta vazio."
+        )
+
+    amostra = "\n".join(linhas_texto[:5])
+
+    try:
+        dialect = csv.Sniffer().sniff(amostra, delimiters=";,	")
+    except Exception:
+        dialect = csv.excel
+        dialect.delimiter = ";"
+
+    reader = csv.reader(io.StringIO(texto), dialect)
+    linhas = [linha for linha in reader if any(str(campo).strip() for campo in linha)]
+
+    if not linhas:
+        raise HTTPException(
+            status_code=400,
+            detail="O arquivo CSV esta vazio."
+        )
+
+    primeira_linha = [normalizar_campo_csv(campo) for campo in linhas[0]]
+    aliases_fogo = {"fogo", "numero_fogo", "numero_de_fogo", "n_fogo", "no_fogo", "num_fogo"}
+    tem_cabecalho = any(campo in aliases_fogo for campo in primeira_linha)
+    pneus = []
+
+    if tem_cabecalho:
+        cabecalhos = primeira_linha
+        for linha in linhas[1:]:
+            dados_linha = {
+                cabecalhos[i]: linha[i].strip() if i < len(linha) else ""
+                for i in range(len(cabecalhos))
+            }
+            pneus.append(PneuCreate(
+                fogo=obter_valor_csv(dados_linha, aliases_fogo),
+                medida=obter_valor_csv(dados_linha, ["medida"]),
+                marca=obter_valor_csv(dados_linha, ["marca"]),
+                modelo=obter_valor_csv(dados_linha, ["modelo"]),
+                valor_compra=converter_valor_compra_csv(
+                    obter_valor_csv(dados_linha, ["valor_compra", "valor", "preco", "preco_compra"])
+                ),
+                observacao=obter_valor_csv(dados_linha, ["observacao", "obs"])
+            ))
+    else:
+        for linha in linhas:
+            pneus.append(PneuCreate(
+                fogo=linha[0].strip() if len(linha) > 0 else "",
+                medida=linha[1].strip() if len(linha) > 1 else "",
+                marca=linha[2].strip() if len(linha) > 2 else "",
+                modelo=linha[3].strip() if len(linha) > 3 else "",
+                valor_compra=converter_valor_compra_csv(linha[4] if len(linha) > 4 else ""),
+                observacao=linha[5].strip() if len(linha) > 5 else ""
+            ))
+
+    if not pneus:
+        raise HTTPException(
+            status_code=400,
+            detail="Nenhum pneu encontrado no CSV."
+        )
+
+    conn = get_conn()
+    cursor = conn.cursor()
+    cadastrados, nao_cadastrados = inserir_pneus_lote(cursor, pneus)
+    conn.commit()
+    conn.close()
+
+    return {
+        "mensagem": "Importacao de CSV finalizada.",
+        "arquivo": nome_arquivo,
+        "total_recebido": len(pneus),
+        "total_cadastrado": len(cadastrados),
+        "total_nao_cadastrado": len(nao_cadastrados),
+        "cadastrados": cadastrados,
+        "nao_cadastrados": nao_cadastrados
+    }
 
 
 # -------------------------
@@ -596,6 +892,9 @@ def lancar_pneu(lancamento: LancamentoCreate):
             )
         )
 
+    validar_salto_km(conn, veiculo, lancamento.km_entrada)
+    validar_data_entrada_pneu(conn, pneu, veiculo, data_atual)
+
     # -------------------------
     # Bloqueia se o pneu já estiver lançado
     # -------------------------
@@ -765,6 +1064,11 @@ def registrar_saida_pneu(saida: SaidaPneuCreate):
             )
         )
 
+    validar_data_saida_pneu(conn, pneu["fogo"], mov_aberta, data_atual)
+
+    if veiculo:
+        validar_salto_km(conn, veiculo, saida.km_saida)
+
     destino = saida.destino.upper().strip()
     observacao_saida = saida.observacao.upper().strip()
     
@@ -791,12 +1095,15 @@ def registrar_saida_pneu(saida: SaidaPneuCreate):
         "VOLPE",
         "NILCAP",
         "FM PNEUS",
-        "COSMAR"
+        "COSMAR",
+        "RENOVAR"
     ]
 
     consertos_permitidos = [
         "INTERNO",
-        "FAM PNEUS"
+        "FAM PNEUS",
+        "ALIANCA TRUCK",
+        "RENOVAR"
     ]
 
     if destino == "RECAPAGEM":
@@ -923,12 +1230,15 @@ def alterar_status_pneu(dados: AlterarStatusPneuCreate):
         "VOLPE",
         "NILCAP",
         "FM PNEUS",
-        "COSMAR"
+        "COSMAR",
+        "RENOVAR"        
     ]
 
     consertos_permitidos = [
     "INTERNO",
-    "FAM PNEUS"
+    "FAM PNEUS",
+    "RENOVAR",
+    "ALIANCA TRUCK"
     ]
 
     if novo_status == "RECAPAGEM":
@@ -1039,6 +1349,20 @@ def alterar_status_pneu(dados: AlterarStatusPneuCreate):
             detail="Só é permitido informar custo adicional para pneu em recapagem ou conserto."
         )
         
+    if 0 < custo_adicional < 10:
+        conn.close()
+        raise HTTPException(
+            status_code=400,
+            detail=f"Custo de R$ {custo_adicional:.2f} é baixo demais. Digite sem ponto de milhar: 1055 em vez de 1.055."
+        )
+
+    if custo_adicional > CUSTO_ADICIONAL_MAX:
+        conn.close()
+        raise HTTPException(
+            status_code=400,
+            detail=f"O custo adicional não pode passar de R$ {CUSTO_ADICIONAL_MAX}. Confira o valor digitado."
+        )
+
     # Atualiza o status atual do pneu
     cursor.execute("""
         UPDATE pneus
@@ -1130,6 +1454,7 @@ def alterar_posicao_pneu(dados: AlterarPosicaoPneuCreate):
             p.fogo,
             p.status,
             v.placa,
+            v.tipo,
             v.km_atual
         FROM movimentacoes m
         JOIN pneus p ON p.id = m.pneu_id
@@ -1203,6 +1528,9 @@ def alterar_posicao_pneu(dados: AlterarPosicaoPneuCreate):
                 f"{posicao_ocupada['fogo']}."
             )
         )
+
+    validar_data_saida_pneu(conn, fogo, mov_atual, data_atual)
+    validar_salto_km(conn, mov_atual, dados.km_movimento)
 
     km_rodado = dados.km_movimento - mov_atual["km_entrada"]
 
@@ -1308,6 +1636,7 @@ def rodizio_pneus(dados: RodizioPneusCreate):
             p.fogo,
             p.status,
             v.placa,
+            v.tipo,
             v.km_atual
         FROM movimentacoes m
         JOIN pneus p ON p.id = m.pneu_id
@@ -1322,6 +1651,7 @@ def rodizio_pneus(dados: RodizioPneusCreate):
             p.fogo,
             p.status,
             v.placa,
+            v.tipo,
             v.km_atual
         FROM movimentacoes m
         JOIN pneus p ON p.id = m.pneu_id
@@ -1392,6 +1722,10 @@ def rodizio_pneus(dados: RodizioPneusCreate):
                 f"Se for movimentação antiga, marque a opção correspondente."
             )
         )
+
+    validar_data_saida_pneu(conn, fogo_1, mov_1, data_atual)
+    validar_data_saida_pneu(conn, fogo_2, mov_2, data_atual)
+    validar_salto_km(conn, mov_1, dados.km_movimento)
 
     km_rodado_1 = dados.km_movimento - mov_1["km_entrada"]
     km_rodado_2 = dados.km_movimento - mov_2["km_entrada"]
@@ -1878,6 +2212,42 @@ def exportar_pneus_conserto():
         df["data_entrada_conserto"] = df["data_entrada_conserto"].apply(formatar_data_br_sem_hora)
 
     arquivo = "relatorio_pneus_conserto.xlsx"
+    df.to_excel(arquivo, index=False)
+
+    return FileResponse(
+        arquivo,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        filename=arquivo
+    )
+
+@app.get("/exportar-veiculos")
+def exportar_veiculos():
+    conn = get_conn()
+
+    dados = conn.execute("""
+        SELECT
+            v.placa,
+            v.modelo,
+            v.tipo,
+            v.km_atual,
+            COUNT(m.id) AS quantidade_pneus_aplicados
+        FROM veiculos v
+        LEFT JOIN movimentacoes m ON m.veiculo_id = v.id
+            AND m.status_movimento = 'ABERTO'
+        GROUP BY
+            v.id,
+            v.placa,
+            v.modelo,
+            v.tipo,
+            v.km_atual
+        ORDER BY v.placa
+    """).fetchall()
+
+    conn.close()
+
+    df = pd.DataFrame([dict(d) for d in dados])
+
+    arquivo = "relatorio_veiculos.xlsx"
     df.to_excel(arquivo, index=False)
 
     return FileResponse(

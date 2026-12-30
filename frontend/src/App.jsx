@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import "./App.css";
 
-const API_URL = "";
+const API_URL =
+  import.meta.env.DEV
+    ? `${window.location.protocol}//${window.location.hostname}:8000`
+    : "";
 
 const POSICOES_PERMITIDAS = [
   "DD",
@@ -31,13 +34,13 @@ const POSICOES_PERMITIDAS = [
   "ESTEPE2",
 ];
 
-function dataHojeBR() {
+function dataHojeISO() {
   const hoje = new Date();
   const dia = String(hoje.getDate()).padStart(2, "0");
   const mes = String(hoje.getMonth() + 1).padStart(2, "0");
   const ano = hoje.getFullYear();
 
-  return `${dia}/${mes}/${ano}`;
+  return `${ano}-${mes}-${dia}`;
 }
 
 export default function App() {
@@ -53,6 +56,8 @@ export default function App() {
     senha: "",
   });
 
+  const [menuAberto, setMenuAberto] = useState(false);
+
   const [pneus, setPneus] = useState([]);
   const [veiculos, setVeiculos] = useState([]);
 
@@ -64,6 +69,9 @@ export default function App() {
     valor_compra: "",
     observacao: "",
   });
+
+  const [arquivoPneusCsv, setArquivoPneusCsv] = useState(null);
+  const [resultadoImportacaoCsv, setResultadoImportacaoCsv] = useState(null);
 
   const [formVeiculo, setFormVeiculo] = useState({
     placa: "",
@@ -111,6 +119,7 @@ export default function App() {
 
   const [buscaPlaca, setBuscaPlaca] = useState("");
   const [resultadoVeiculo, setResultadoVeiculo] = useState(null);
+  const [mostrarEsquemaVeiculo, setMostrarEsquemaVeiculo] = useState(false);
 
   const [usuarios, setUsuarios] = useState([]);
 
@@ -126,7 +135,7 @@ export default function App() {
     fogo: "",
     nova_posicao: "",
     km_movimento: "",
-    data_movimento: dataHojeBR(),
+    data_movimento: dataHojeISO(),
     movimentacao_antiga: false,
     observacao: "",
   });
@@ -135,7 +144,7 @@ export default function App() {
     fogo_1: "",
     fogo_2: "",
     km_movimento: "",
-    data_movimento: dataHojeBR(),
+    data_movimento: dataHojeISO(),
     movimentacao_antiga: false,
     observacao: "",
   });
@@ -143,13 +152,20 @@ export default function App() {
   async function fazerLogin(e) {
     e.preventDefault();
 
-    const resp = await fetch(`${API_URL}/login`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(formLogin),
-    });
+    let resp;
+
+    try {
+      resp = await fetch(`${API_URL}/login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(formLogin),
+      });
+    } catch (error) {
+      alert("Nao foi possivel conectar ao servidor. Feche e abra o sistema novamente.");
+      return;
+    }
 
     const dados = await resp.json();
 
@@ -172,6 +188,11 @@ export default function App() {
     });
   }
 
+  function trocarTela(novaTela) {
+    setTela(novaTela);
+    setMenuAberto(false);
+  }
+  
   function obterFornecedorHistorico(h) {
     const destino = String(h.destino || "").toUpperCase();
     const status = String(h.status_movimento || "").toUpperCase();
@@ -317,6 +338,50 @@ export default function App() {
 
     carregarDados();
     alert(dados.mensagem || "Pneu cadastrado com sucesso!");
+  }
+
+  function baixarModeloPneusCsv() {
+    window.open(`${API_URL}/modelo-pneus-csv`, "_blank");
+  }
+
+  async function importarPneusCsv(e) {
+    e.preventDefault();
+
+    if (!arquivoPneusCsv) {
+      alert("Selecione um arquivo CSV para importar.");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("arquivo", arquivoPneusCsv);
+
+    const resp = await fetch(`${API_URL}/importar-pneus-csv`, {
+      method: "POST",
+      body: formData,
+    });
+
+    const dados = await resp.json();
+
+    if (!resp.ok) {
+      alert(dados.detail || "Erro ao importar CSV.");
+      return;
+    }
+
+    setResultadoImportacaoCsv(dados);
+    setArquivoPneusCsv(null);
+
+    const inputArquivo = document.getElementById("arquivo-pneus-csv");
+    if (inputArquivo) {
+      inputArquivo.value = "";
+    }
+
+    if (dados.total_cadastrado > 0) {
+      carregarDados();
+    }
+
+    alert(
+      `${dados.mensagem}\nCadastrados: ${dados.total_cadastrado}\nNao cadastrados: ${dados.total_nao_cadastrado}`
+    );
   }
 
   async function cadastrarVeiculo(e) {
@@ -540,6 +605,7 @@ export default function App() {
     const dados = await resp.json();
 
     setResultadoVeiculo(dados);
+    setMostrarEsquemaVeiculo(false);
   }
 
   async function alterarPosicaoPneu(e) {
@@ -571,7 +637,7 @@ export default function App() {
     fogo: "",
     nova_posicao: "",
     km_movimento: "",
-    data_movimento: dataHojeBR(),
+    data_movimento: dataHojeISO(),
     movimentacao_antiga: false,
     observacao: "",
   });
@@ -613,7 +679,7 @@ export default function App() {
       fogo_1: "",
       fogo_2: "",
       km_movimento: "",
-      data_movimento: dataHojeBR(),
+      data_movimento: dataHojeISO(),
       movimentacao_antiga: false,
       observacao: "",
     });
@@ -649,6 +715,10 @@ export default function App() {
 
   function exportarPneusConserto() {
     window.open(`${API_URL}/exportar-pneus-conserto`, "_blank");
+  }
+
+  function exportarVeiculos() {
+    window.open(`${API_URL}/exportar-veiculos`, "_blank");
   }
 
   if (!usuarioLogado) {
@@ -694,7 +764,13 @@ export default function App() {
 
   return (
     <div className="app">
-      <aside className="menu">
+      <button
+        className="botao-menu-mobile"
+        onClick={() => setMenuAberto(!menuAberto)}
+      >
+        ☰ Menu
+      </button>
+      <aside className={`menu ${menuAberto ? "menu-aberto" : ""}`}>
         <div className="logo-menu">
           <img src="/logo.png" alt="Transvarzea" />
         </div>
@@ -707,47 +783,47 @@ export default function App() {
         </div>
 
         {podeAcessar("dashboard") && (
-          <button onClick={() => setTela("dashboard")}>Início</button>
+          <button onClick={() => trocarTela("dashboard")}>Início</button>
         )}
 
         {podeAcessar("pneus") && (
-          <button onClick={() => setTela("pneus")}>Pneus</button>
+          <button onClick={() => trocarTela("pneus")}>Pneus</button>
         )}
 
         {podeAcessar("veiculos") && (
-          <button onClick={() => setTela("veiculos")}>Veículos</button>
+          <button onClick={() => trocarTela("veiculos")}>Veículos</button>
         )}
 
         {podeAcessar("lancamento") && (
-          <button onClick={() => setTela("lancamento")}>Lançar Pneu</button>
+          <button onClick={() => trocarTela("lancamento")}>Lançar Pneu</button>
         )}
 
         {podeAcessar("saidaPneu") && (
-          <button onClick={() => setTela("saidaPneu")}>Saída de Pneu</button>
+          <button onClick={() => trocarTela("saidaPneu")}>Saída de Pneu</button>
         )}
 
         {podeAcessar("alterarStatus") && (
-          <button onClick={() => setTela("alterarStatus")}>Alterar Status</button>
+          <button onClick={() => trocarTela("alterarStatus")}>Alterar Status</button>
         )}
 
         {podeAcessar("rodizio") && (
-          <button onClick={() => setTela("rodizio")}>Rodízio</button>
+          <button onClick={() => trocarTela("rodizio")}>Rodízio</button>
         )}
 
         {podeAcessar("consultaPneu") && (
-          <button onClick={() => setTela("consultaPneu")}>Consultar Pneu</button>
+          <button onClick={() => trocarTela("consultaPneu")}>Consultar Pneu</button>
         )}
 
         {podeAcessar("consultaVeiculo") && (
-          <button onClick={() => setTela("consultaVeiculo")}>Consultar Veículo</button>
+          <button onClick={() => trocarTela("consultaVeiculo")}>Consultar Veículo</button>
         )}
 
         {podeAcessar("relatorios") && (
-          <button onClick={() => setTela("relatorios")}>Relatórios</button>
+          <button onClick={() => trocarTela("relatorios")}>Relatórios</button>
         )}
 
         {podeAcessar("usuarios") && (
-          <button onClick={() => setTela("usuarios")}>Usuários</button>
+          <button onClick={() => trocarTela("usuarios")}>Usuários</button>
         )}
 
         <button onClick={sair} className="botao-sair">
@@ -871,6 +947,60 @@ export default function App() {
               <button type="submit">Cadastrar Pneu</button>
             </form>
 
+            <h2>Importar pneus por CSV</h2>
+            <form onSubmit={importarPneusCsv} className="form form-importacao-csv">
+              <div className="importacao-csv-info">
+                <strong>Use o modelo CSV para importar varios pneus de uma vez.</strong>
+                <span>
+                  Colunas aceitas: fogo, medida, marca, modelo, valor_compra e observacao.
+                </span>
+              </div>
+
+              <input
+                id="arquivo-pneus-csv"
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(e) => setArquivoPneusCsv(e.target.files?.[0] || null)}
+                required
+              />
+
+              <button type="button" className="botao-secundario" onClick={baixarModeloPneusCsv}>
+                Baixar modelo CSV
+              </button>
+
+              <button type="submit">Importar CSV</button>
+            </form>
+
+            {resultadoImportacaoCsv && (
+              <div className="resultado-lote">
+                <strong>
+                  Importacao finalizada: {resultadoImportacaoCsv.total_cadastrado} cadastrados
+                  e {resultadoImportacaoCsv.total_nao_cadastrado} nao cadastrados.
+                </strong>
+
+                {resultadoImportacaoCsv.nao_cadastrados?.length > 0 && (
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Linha</th>
+                        <th>Fogo</th>
+                        <th>Motivo</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {resultadoImportacaoCsv.nao_cadastrados.map((item, index) => (
+                        <tr key={index}>
+                          <td>{item.linha}</td>
+                          <td>{item.fogo || "-"}</td>
+                          <td>{item.motivo}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            )}
+
             <TabelaPneus pneus={pneus} />
           </section>
         )}
@@ -927,6 +1057,14 @@ export default function App() {
                 required
               >
 
+
+                <option value="">Destino</option>
+                <option value="ESTOQUE">Estoque</option>
+                <option value="GARANTIA">Garantia</option>
+                <option value="RECAPAGEM">Recapagem</option>
+                <option value="CONSERTO">Conserto</option>
+                <option value="DESCARTE">Descarte</option>
+              </select>
               <input
                 type="date"
                 value={formSaida.data_movimento}
@@ -938,14 +1076,6 @@ export default function App() {
                 }
                 required
               />  
-
-                <option value="">Destino</option>
-                <option value="ESTOQUE">Estoque</option>
-                <option value="GARANTIA">Garantia</option>
-                <option value="RECAPAGEM">Recapagem</option>
-                <option value="CONSERTO">Conserto</option>
-                <option value="DESCARTE">Descarte</option>
-              </select>
 
               {formSaida.destino === "RECAPAGEM" ? (
                 <select
@@ -964,6 +1094,7 @@ export default function App() {
                   <option value="NILCAP">NILCAP</option>
                   <option value="FM PNEUS">FM PNEUS</option>
                   <option value="COSMAR">COSMAR</option>
+                  <option value="RENOVAR">RENOVAR</option>
                 </select>
               ) : formSaida.destino === "CONSERTO" ? (
                 <select
@@ -979,6 +1110,8 @@ export default function App() {
                   <option value="">Selecione o local do conserto</option>
                   <option value="INTERNO">INTERNO</option>
                   <option value="FAM PNEUS">FAM PNEUS</option>
+                  <option value="ALIANCA TRUCK">ALIANCA TRUCK</option>
+                  <option value="RENOVAR">RENOVAR</option>
                 </select>
               ) : (
                 <input
@@ -1279,7 +1412,23 @@ export default function App() {
                 <p>Modelo: {resultadoVeiculo.veiculo.modelo}</p>
                 <p>KM atual: {resultadoVeiculo.veiculo.km_atual}</p>
 
-                <h3>Pneus montados</h3>
+                <div className="consulta-subtitulo">
+                  <h3>Pneus montados</h3>
+                  <button
+                    type="button"
+                    className="botao-secundario"
+                    onClick={() => setMostrarEsquemaVeiculo(!mostrarEsquemaVeiculo)}
+                  >
+                    {mostrarEsquemaVeiculo ? "Ocultar Esquema" : "Visualizar Esquema"}
+                  </button>
+                </div>
+
+                {mostrarEsquemaVeiculo && (
+                  <EsquemaVeiculo
+                    veiculo={resultadoVeiculo.veiculo}
+                    pneus={resultadoVeiculo.pneus}
+                  />
+                )}
 
                 <table>
                   <thead>
@@ -1401,6 +1550,7 @@ export default function App() {
                   <option value="NILCAP">NILCAP</option>
                   <option value="FM PNEUS">FM PNEUS</option>
                   <option value="COSMAR">COSMAR</option>
+                  <option value="RENOVAR">RENOVAR</option>
                 </select>
               ) : formStatus.novo_status === "CONSERTO" ? (
                 <select
@@ -1416,6 +1566,8 @@ export default function App() {
                   <option value="">Selecione o local do conserto</option>
                   <option value="INTERNO">INTERNO</option>
                   <option value="FAM PNEUS">FAM PNEUS</option>
+                  <option value="RENOVAR">RENOVAR</option>
+                  <option value="ALIANCA TRUCK">ALIANCA TRUCK</option>
                 </select>
               ) : (
                 <input
@@ -1499,8 +1651,8 @@ export default function App() {
                 />
 
                 <input
-                  type="text"
-                  placeholder="Data. Ex: 04/05/2026"
+                  type="date"
+                  aria-label="Data"
                   value={formAlterarPosicao.data_movimento}
                   onChange={(e) =>
                     setFormAlterarPosicao({
@@ -1582,8 +1734,8 @@ export default function App() {
                 />
 
                 <input
-                  type="text"
-                  placeholder="Data. Ex: 04/05/2026"
+                  type="date"
+                  aria-label="Data"
                   value={formRodizio.data_movimento}
                   onChange={(e) =>
                     setFormRodizio({
@@ -1698,6 +1850,15 @@ export default function App() {
                 <button type="button">Exportar Excel</button>
               </div>
 
+              <div className="relatorio-card" onClick={exportarVeiculos}>
+                <h2>Veículos</h2>
+                <p>
+                  Exporta placa, modelo, tipo, KM atual e quantidade de pneus aplicados
+                  em cada veículo.
+                </p>
+                <button type="button">Exportar Excel</button>
+              </div>
+
             </div>
           </section>
         )}
@@ -1775,6 +1936,251 @@ export default function App() {
           </section>
         )}
       </main>
+    </div>
+  );
+}
+
+function formatarDataEsquema(data) {
+  if (!data) return "-";
+  return String(data).split(" ")[0] || "-";
+}
+
+function criarMapaPneus(pneus) {
+  return pneus.reduce((mapa, pneu) => {
+    mapa[String(pneu.posicao || "").toUpperCase()] = pneu;
+    return mapa;
+  }, {});
+}
+
+function numeroEixo(posicao) {
+  const match = String(posicao).match(/^(\d+)/);
+  return match ? Number(match[1]) : 0;
+}
+
+function normalizarTipoVeiculo(tipo) {
+  return String(tipo || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .trim();
+}
+
+function obterEsquemaPorTipo(tipo) {
+  const tipoNormalizado = normalizarTipoVeiculo(tipo);
+
+  if (!tipoNormalizado) return null;
+
+  if (tipoNormalizado.includes("CARRETA")) {
+    if (tipoNormalizado.includes("04") || tipoNormalizado.includes("4 EIX")) {
+      return "carreta-04";
+    }
+
+    if (tipoNormalizado.includes("03") || tipoNormalizado.includes("3 EIX")) {
+      return "carreta-03";
+    }
+
+    if (tipoNormalizado.includes("02") || tipoNormalizado.includes("2 EIX")) {
+      return "carreta-02";
+    }
+
+    return "carreta-03";
+  }
+
+  if (tipoNormalizado.includes("TRUCK")) {
+    if (tipoNormalizado.includes("04") || tipoNormalizado.includes("4 EIX")) {
+      return "truck-04";
+    }
+
+    return "truck";
+  }
+
+  if (tipoNormalizado.includes("TOCO")) return "toco";
+
+  return null;
+}
+
+function obterEsquemaPorPosicoes(posicoes) {
+  const temT = posicoes.some((posicao) => posicao.startsWith("T"));
+  const temDirecional = posicoes.some((posicao) => ["DD", "DE", "2DD", "2DE"].includes(posicao));
+  const numeros = posicoes.map(numeroEixo).filter(Boolean);
+  const maiorEixo = numeros.length ? Math.max(...numeros) : 0;
+
+  if (!temDirecional && maiorEixo >= 4) return "carreta-04";
+  if (!temDirecional && maiorEixo >= 3) return "carreta-03";
+  if (!temDirecional && maiorEixo >= 2) return "carreta-02";
+  if (temDirecional && (posicoes.includes("2DD") || posicoes.includes("2DE"))) return "truck-04";
+  if (temT && maiorEixo >= 3) return "truck";
+  return "toco";
+}
+
+function obterEsquemaVeiculo(tipo, posicoes) {
+  return obterEsquemaPorTipo(tipo) || obterEsquemaPorPosicoes(posicoes);
+}
+
+function obterNomeEsquema(esquema) {
+  const nomes = {
+    "toco": "Toco",
+    "truck": "Truck",
+    "truck-04": "Truck 04 eixos",
+    "carreta-02": "Carreta 02 eixos",
+    "carreta-03": "Carreta 03 eixos",
+    "carreta-04": "Carreta 04 eixos",
+  };
+
+  return nomes[esquema] || "Esquema do ve?culo";
+}
+
+function criarEixosPorEsquema(esquema) {
+  const eixosCarreta = (quantidade, primeiroEixo = 1) => Array.from({ length: quantidade }, (_, index) => {
+    const eixo = index + primeiroEixo;
+    return {
+      id: `eixo-${eixo}`,
+      titulo: `${eixo}o Eixo`,
+      direita: [`${eixo}DE`, `${eixo}DI`],
+      esquerda: [`${eixo}EI`, `${eixo}EE`],
+    };
+  });
+
+  const esquemas = {
+    "toco": [
+      { id: "direcional-1", titulo: "Dianteiro", direita: ["DD"], esquerda: ["DE"] },
+      { id: "traseiro-t", titulo: "Tra??o", direita: ["TDE", "TDI"], esquerda: ["TEI", "TEE"] },
+    ],
+    "truck": [
+      { id: "direcional-1", titulo: "Dianteiro", direita: ["DD"], esquerda: ["DE"] },
+      { id: "traseiro-t", titulo: "Tra??o", direita: ["TDE", "TDI"], esquerda: ["TEI", "TEE"] },
+      { id: "eixo-3", titulo: "3o Eixo", direita: ["3DE", "3DI"], esquerda: ["3EI", "3EE"] },
+    ],
+    "truck-04": [
+      { id: "direcional-1", titulo: "Dianteiro", direita: ["DD"], esquerda: ["DE"] },
+      { id: "direcional-2", titulo: "2o Dianteiro", direita: ["2DD"], esquerda: ["2DE"] },
+      { id: "traseiro-t", titulo: "Tra??o", direita: ["TDE", "TDI"], esquerda: ["TEI", "TEE"] },
+      { id: "eixo-3", titulo: "3o Eixo", direita: ["3DE", "3DI"], esquerda: ["3EI", "3EE"] },
+    ],
+    "carreta-02": eixosCarreta(2, 2),
+    "carreta-03": eixosCarreta(3),
+    "carreta-04": eixosCarreta(4),
+  };
+
+  return esquemas[esquema] || [];
+}
+
+function criarEixosEsquema(esquema, posicoes) {
+  const eixos = criarEixosPorEsquema(esquema);
+  const posicoesNoEsquema = new Set(
+    eixos.flatMap((eixo) => [...eixo.direita, ...eixo.esquerda])
+  );
+  const posicoesExtras = posicoes.filter(
+    (posicao) => !posicoesNoEsquema.has(posicao) && !posicao.startsWith("ESTEPE")
+  );
+
+  posicoesExtras.forEach((posicao) => {
+    eixos.push({
+      id: `extra-${posicao}`,
+      titulo: "Extra",
+      direita: [posicao],
+      esquerda: [],
+    });
+  });
+
+  if (eixos.length === 0) {
+    eixos.push({
+      id: "sem-posicao",
+      titulo: "Eixo",
+      direita: [],
+      esquerda: [],
+    });
+  }
+
+  return eixos;
+}
+
+function PneuEsquema({ posicao, pneu }) {
+  return (
+    <div className={`pneu-esquema ${pneu ? "pneu-preenchido" : ""}`}>
+      <strong>{posicao}</strong>
+      <span>Fogo: {pneu?.fogo || "-"}</span>
+      <span>Data: {formatarDataEsquema(pneu?.data_entrada)}</span>
+      <span>KM: {pneu?.km_entrada ?? "-"}</span>
+    </div>
+  );
+}
+
+function LadoEixo({ lado, posicoes, pneusPorPosicao }) {
+  return (
+    <div className={`lado-eixo lado-${lado}`}>
+      <span className="rotulo-lado">{lado === "direita" ? "Lado direito" : "Lado esquerdo"}</span>
+      <div className="pneus-lado">
+        {posicoes.map((posicao) => (
+          <PneuEsquema
+            key={posicao}
+            posicao={posicao}
+            pneu={pneusPorPosicao[posicao]}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function EsquemaVeiculo({ veiculo, pneus }) {
+  const posicoes = pneus.map((pneu) => String(pneu.posicao || "").toUpperCase()).filter(Boolean);
+  const pneusPorPosicao = criarMapaPneus(pneus);
+  const esquema = obterEsquemaVeiculo(veiculo.tipo, posicoes);
+  const eixos = criarEixosEsquema(esquema, posicoes);
+  const tipoEsquema = obterNomeEsquema(esquema);
+  const estepes = posicoes.filter((posicao) => posicao.startsWith("ESTEPE"));
+
+  return (
+    <div className="esquema-veiculo">
+      <div className="esquema-cabecalho">
+        <div>
+          <span>Esquema pelo tipo cadastrado</span>
+          <strong>{tipoEsquema}</strong>
+        </div>
+        <div>
+          <span>Ve?culo</span>
+          <strong>{veiculo.placa} - {veiculo.modelo || "Sem modelo"}</strong>
+        </div>
+      </div>
+
+      <div className="chassi-esquema">
+        <div className="linha-chassi" />
+        {eixos.map((eixo) => (
+          <div className="eixo-esquema" key={eixo.id}>
+            <LadoEixo
+              lado="direita"
+              posicoes={eixo.direita}
+              pneusPorPosicao={pneusPorPosicao}
+            />
+            <div className="marcador-eixo">
+              <span>{eixo.titulo}</span>
+            </div>
+            <LadoEixo
+              lado="esquerda"
+              posicoes={eixo.esquerda}
+              pneusPorPosicao={pneusPorPosicao}
+            />
+          </div>
+        ))}
+      </div>
+
+      <div className="estepe-esquema">
+        <span>Estepe</span>
+        <div className="pneus-lado">
+          {estepes.length > 0 ? (
+            estepes.map((posicao) => (
+              <PneuEsquema
+                key={posicao}
+                posicao={posicao}
+                pneu={pneusPorPosicao[posicao]}
+              />
+            ))
+          ) : (
+            <PneuEsquema posicao="ESTEPE" pneu={null} />
+          )}
+        </div>
+      </div>
     </div>
   );
 }

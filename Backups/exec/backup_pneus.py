@@ -3,8 +3,9 @@ from pathlib import Path
 from datetime import datetime
 import os
 
-ORIGEM = Path(r"D:\WebApp Pneus\backend\data\pneus.db")
-PASTA_BACKUP = Path(r"D:\WebApp Pneus\Backups")
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+ORIGEM = PROJECT_ROOT / "backend" / "data" / "pneus.db"
+PASTA_BACKUP = PROJECT_ROOT / "Backups"
 
 PASTA_BACKUP.mkdir(parents=True, exist_ok=True)
 

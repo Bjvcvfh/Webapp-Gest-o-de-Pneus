@@ -94,8 +94,45 @@ h1 {
   grid-template-columns: 1fr 160px;
 }
 
+.resultado-lote {
+  background: white;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 25px;
+}
+
+.resultado-lote strong {
+  display: block;
+  margin-bottom: 14px;
+}
+
+.resultado-lote table {
+  margin-top: 10px;
+}
+
+.form-importacao-csv {
+  grid-template-columns: 1.4fr 1fr 180px 160px;
+  align-items: center;
+}
+
+.importacao-csv-info {
+  display: grid;
+  gap: 6px;
+}
+
+.importacao-csv-info strong {
+  color: #111827;
+}
+
+.importacao-csv-info span {
+  color: #6b7280;
+  font-size: 14px;
+}
+
 input,
-select {
+select,
+textarea {
   padding: 12px;
   border: 1px solid #d1d5db;
   border-radius: 8px;
@@ -293,4 +330,452 @@ th {
 
 .botoes-modo button.ativo {
   background: #2563eb;
+}
+
+.consulta-subtitulo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 20px;
+  margin-bottom: 12px;
+}
+
+.consulta-subtitulo h3 {
+  margin: 0;
+}
+
+.botao-secundario {
+  width: auto;
+  min-width: 170px;
+  background: #0f766e;
+}
+
+.botao-secundario:hover {
+  background: #115e59;
+}
+
+.esquema-veiculo {
+  background: white;
+  border: 1px solid #d1d5db;
+  border-radius: 12px;
+  padding: 18px;
+  margin-bottom: 22px;
+  overflow-x: auto;
+}
+
+.esquema-cabecalho {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 18px;
+  color: #374151;
+}
+
+.esquema-cabecalho span {
+  display: block;
+  font-size: 12px;
+  color: #6b7280;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.esquema-cabecalho strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 18px;
+  color: #111827;
+}
+
+.chassi-esquema {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(155px, 1fr);
+  gap: 18px;
+  min-width: 760px;
+  padding: 8px 0 10px;
+}
+
+.linha-chassi {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 8px;
+  background: #16a34a;
+  border-radius: 999px;
+  transform: translateY(-50%);
+}
+
+.eixo-esquema {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-rows: minmax(120px, auto) 52px minmax(120px, auto);
+  gap: 6px;
+  align-items: center;
+}
+
+.marcador-eixo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+}
+
+.marcador-eixo::before {
+  content: "";
+  display: block;
+  width: 8px;
+  height: 66px;
+  background: #16a34a;
+  border-radius: 999px;
+}
+
+.marcador-eixo span {
+  position: absolute;
+  top: calc(50% - 11px);
+  left: 50%;
+  transform: translate(-50%, -100%);
+  background: white;
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: #166534;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lado-eixo {
+  display: grid;
+  gap: 6px;
+}
+
+.rotulo-lado {
+  color: #111827;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.pneus-lado {
+  display: grid;
+  gap: 6px;
+}
+
+.pneu-esquema {
+  min-height: 78px;
+  border: 1px solid #16a34a;
+  border-left-width: 5px;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 8px;
+  color: #166534;
+  box-shadow: 0 1px 0 rgba(15, 23, 42, 0.04);
+}
+
+.pneu-esquema.pneu-preenchido {
+  background: #ecfdf5;
+}
+
+.pneu-esquema strong,
+.pneu-esquema span {
+  display: block;
+}
+
+.pneu-esquema strong {
+  font-size: 16px;
+  margin-bottom: 5px;
+  color: #15803d;
+}
+
+.pneu-esquema span {
+  font-size: 12px;
+  color: #374151;
+  line-height: 1.35;
+}
+
+.estepe-esquema {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 260px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.estepe-esquema > span {
+  min-width: 70px;
+  padding-top: 8px;
+  color: #166534;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.estepe-esquema .pneus-lado {
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  flex: 1;
+}
+
+/* =========================
+   RESPONSIVO - CELULAR
+========================= */
+
+@media (max-width: 768px) {
+  .app {
+    flex-direction: column;
+  }
+
+  .menu {
+    width: 100%;
+    min-height: auto;
+    height: auto;
+    padding: 15px;
+    position: relative;
+  }
+
+  .menu h2 {
+    font-size: 20px;
+    text-align: center;
+    margin-bottom: 12px;
+  }
+
+  .logo-menu {
+    max-width: 180px;
+    margin: 0 auto 10px auto;
+    padding: 8px;
+  }
+
+  .logo-menu img {
+    max-width: 140px;
+  }
+
+  .usuario-box {
+    text-align: center;
+    margin-bottom: 12px;
+  }
+
+  .menu button {
+    width: 100%;
+    margin-bottom: 8px;
+    padding: 12px;
+    font-size: 15px;
+  }
+
+  .conteudo {
+    padding: 15px;
+    width: 100%;
+  }
+
+  .conteudo h1 {
+    font-size: 24px;
+    text-align: center;
+  }
+
+  .conteudo h2 {
+    font-size: 20px;
+  }
+
+  .cards {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .card {
+    padding: 18px;
+    text-align: center;
+  }
+
+  .card span {
+    font-size: 15px;
+  }
+
+  .card strong {
+    font-size: 32px;
+    display: block;
+    text-align: center;
+  }
+
+  .form {
+    width: 100%;
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .form input,
+  .form select,
+  .form button {
+    width: 100%;
+    font-size: 16px;
+    padding: 12px;
+  }
+
+  .form.linha {
+    grid-template-columns: 1fr;
+  }
+
+  .form-importacao-csv {
+    grid-template-columns: 1fr;
+  }
+
+  table {
+    min-width: 700px;
+    font-size: 13px;
+  }
+
+  section {
+    overflow-x: auto;
+  }
+
+  .relatorios-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .relatorio-card {
+    padding: 18px;
+  }
+
+  .relatorio-card h2 {
+    font-size: 18px;
+  }
+
+  .botoes-modo {
+    flex-direction: column;
+  }
+
+  .botoes-modo button {
+    width: 100%;
+  }
+
+  .consulta-subtitulo {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .botao-secundario {
+    width: 100%;
+  }
+
+  .esquema-cabecalho {
+    flex-direction: column;
+  }
+
+  .chassi-esquema {
+    min-width: 680px;
+    grid-auto-columns: minmax(135px, 1fr);
+  }
+
+  .pneu-esquema {
+    min-height: 82px;
+  }
+
+  .login-card {
+    width: calc(100% - 30px);
+    padding: 22px;
+  }
+
+  .logo-login img {
+    max-width: 160px;
+  }
+}
+
+/* =========================
+   MENU MOBILE
+========================= */
+
+.botao-menu-mobile {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .app {
+    flex-direction: column;
+  }
+
+  .botao-menu-mobile {
+    display: block;
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    z-index: 1001;
+    background: #1f2937;
+    color: white;
+    border: none;
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 16px;
+    cursor: pointer;
+  }
+
+  .menu {
+    position: fixed;
+    top: 0;
+    left: -280px;
+    width: 260px;
+    height: 100vh;
+    min-height: 100vh;
+    z-index: 1000;
+    transition: left 0.25s ease;
+    overflow-y: auto;
+    padding-top: 65px;
+  }
+
+  .menu.menu-aberto {
+    left: 0;
+  }
+
+  .conteudo {
+    width: 100%;
+    padding: 70px 15px 15px 15px;
+  }
+
+  .logo-menu {
+    margin-top: 0;
+  }
+
+  .menu h2 {
+    text-align: center;
+    font-size: 20px;
+  }
+
+  .menu button {
+    width: 100%;
+    margin-bottom: 8px;
+    padding: 12px;
+    font-size: 15px;
+  }
+
+  .usuario-box {
+    text-align: center;
+  }
+
+  .cards {
+    grid-template-columns: 1fr;
+  }
+
+  .form {
+    grid-template-columns: 1fr;
+  }
+
+  .relatorios-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .botoes-modo {
+    flex-direction: column;
+  }
+
+  .botoes-modo button {
+    width: 100%;
+  }
+
+  section {
+    overflow-x: auto;
+  }
+
+  table {
+    min-width: 700px;
+  }
 }

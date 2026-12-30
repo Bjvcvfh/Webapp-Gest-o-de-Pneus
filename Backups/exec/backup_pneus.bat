@@ -1,4 +1,4 @@
 @echo off
-cd /d "D:\WebApp Pneus\Backups\exec"
+cd /d "%~dp0"
 python backup_pneus.py
 exit
